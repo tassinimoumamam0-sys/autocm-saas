@@ -1,0 +1,35 @@
+# Dependencies
+/node_modules
+
+# Next.js
+/.next/
+/out/
+next-env.d.ts
+
+# Production
+/build
+
+# Local environment files
+.env
+.env*.local
+!.env.example
+
+# Local Turso / SQLite files
+*.db
+*.db-shm
+*.db-wal
+/data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS / editors
+.DS_Store
+Thumbs.db
+*.log
+
+# Agent tooling
+.freebuff/
