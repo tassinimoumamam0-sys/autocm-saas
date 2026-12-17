@@ -1,0 +1,31 @@
+{
+  "name": "autocm",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AutoCM — automatisation cloud de création et de publication de vidéos YouTube.",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "db:init": "tsx scripts/init-db.ts"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.18.0",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=20.9.0"
+  }
+}
