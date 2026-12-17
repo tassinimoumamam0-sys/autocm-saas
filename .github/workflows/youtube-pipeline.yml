@@ -1,0 +1,85 @@
+name: AutoCM · Pipeline vidéo YouTube
+
+# Déclenché uniquement par l'application (workflow_dispatch) avec l'identifiant
+# de tâche Turso. Aucun secret n'est transmis au workflow : le script lit la
+# tâche via l'API AutoCM protégée par CRON_SECRET.
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Identifiant de la tâche AutoCM"
+        required: true
+        type: string
+      action:
+        description: "generate = rendu (et publication en mode auto) ; approve = publier une vidéo validée"
+        required: false
+        default: "generate"
+        type: choice
+        options:
+          - generate
+          - approve
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: autocm-${{ inputs.job_id }}
+  cancel-in-progress: false
+
+jobs:
+  pipeline:
+    name: Rendu et publication YouTube
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      APP_URL: ${{ vars.APP_URL || secrets.APP_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+      YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS || 'public' }}
+      JOB_ID: ${{ inputs.job_id }}
+      ACTION: ${{ inputs.action }}
+      WORK_DIR: ${{ runner.temp }}/autocm
+      GITHUB_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      GITHUB_RUN_ID: ${{ github.run_id }}
+
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v7
+
+      - name: Installer Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Installer FFmpeg, les polices et les dépendances Python
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          ffmpeg -version | head -n 1
+
+      - name: Rendu de la vidéo (et publication en mode automatique)
+        id: pipeline
+        run: python scripts/render_video.py run
+
+      - name: Archiver la vidéo pour validation (mode validation uniquement)
+        id: artifact
+        if: ${{ success() && steps.pipeline.outputs.awaiting_approval == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: autocm-${{ inputs.job_id }}
+          path: ${{ runner.temp }}/autocm/final.mp4
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Marquer la tâche en attente de validation
+        if: ${{ success() && steps.pipeline.outputs.awaiting_approval == 'true' }}
+        run: python scripts/render_video.py finalize-approval
+
+      - name: Signaler l'échec exact à AutoCM
+        if: ${{ failure() }}
+        run: python scripts/render_video.py report-failure
