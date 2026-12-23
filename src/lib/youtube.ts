@@ -87,6 +87,7 @@ async function getAccountRow(userId: string): Promise<AccountRow | null> {
   return firstRow<AccountRow>(result);
 }
 
+/** Résumé de la chaîne connectée, sans aucun jeton. */
 export async function getYoutubeAccount(
   userId: string,
 ): Promise<YouTubeAccountSummary | null> {
@@ -94,6 +95,7 @@ export async function getYoutubeAccount(
   return row ? mapAccountSummary(row) : null;
 }
 
+/** Construit l'URL Google OAuth et enregistre un state anti-CSRF à usage unique. */
 export async function createYouTubeAuthUrl(userId: string): Promise<string> {
   const { clientId } = getGoogleConfig();
   const now = new Date();
@@ -122,6 +124,7 @@ export async function createYouTubeAuthUrl(userId: string): Promise<string> {
   return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
 }
 
+/** Consomme un state OAuth (usage unique) et retourne l'utilisateur associé. */
 export async function consumeOAuthState(
   state: string,
 ): Promise<{ userId: string } | null> {
@@ -262,6 +265,10 @@ async function fetchYouTubeChannel(accessToken: string): Promise<{
   };
 }
 
+/**
+ * Échange le code OAuth, récupère la chaîne et enregistre les jetons chiffrés
+ * (AES-256-GCM) dans Turso.
+ */
 export async function connectYouTubeAccount(
   userId: string,
   code: string,
@@ -339,6 +346,7 @@ export async function connectYouTubeAccount(
   return mapAccountSummary(updated);
 }
 
+/** Supprime la connexion YouTube et ses jetons chiffrés. */
 export async function disconnectYouTubeAccount(userId: string): Promise<boolean> {
   const existing = await getAccountRow(userId);
   if (!existing) return false;
@@ -418,6 +426,10 @@ async function refreshAccountToken(row: AccountRow): Promise<{
   return { accessToken: tokens.access_token, expiresAt };
 }
 
+/**
+ * Retourne un access_token YouTube valide. Le jeton est rafraîchi
+ * automatiquement s'il expire dans moins de deux minutes ou après une erreur.
+ */
 export async function getValidAccessToken(
   userId: string,
   options: { forceRefresh?: boolean } = {},

@@ -2,10 +2,11 @@ import type {
   AgentMode,
   JobStatus,
   LanguageCode,
+  Platform,
   VideoFormat,
 } from "./constants";
 
-export type { AgentMode, JobStatus, LanguageCode, VideoFormat };
+export type { AgentMode, JobStatus, LanguageCode, Platform, VideoFormat };
 
 export interface User {
   id: string;
@@ -24,6 +25,17 @@ export interface AgentSettings {
   videosPerDay: number;
   preferredTimes: string[];
   timezone: string;
+  /** Durée exacte cible de chaque vidéo (10 à 600 secondes). */
+  targetDurationSec: number;
+  /** Nombre d'images pour les publications image / carrousel (1, 3, 5, 10). */
+  imageCount: number;
+  /** Plateformes cibles : YouTube obligatoire, TikTok/Facebook en cross-post. */
+  platforms: Platform[];
+  /** Mode simulation : tout est généré et archivé, aucune publication réelle. */
+  dryRun: boolean;
+  /** Personnage récurrent (character sheet) et couleur dominante. */
+  characterName: string;
+  characterColor: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -37,6 +49,12 @@ export interface AgentSettingsInput {
   videosPerDay: number;
   preferredTimes: string[];
   timezone: string;
+  targetDurationSec: number;
+  imageCount: number;
+  platforms: Platform[];
+  dryRun: boolean;
+  characterName: string;
+  characterColor: string;
 }
 
 export interface YouTubeAccountSummary {
@@ -48,6 +66,40 @@ export interface YouTubeAccountSummary {
   connectedAt: string;
   updatedAt: string;
   hasRefreshToken: boolean;
+}
+
+/** Segment de script minuté (texte + prompt visuel synchronisé). */
+export interface ScriptSegment {
+  text: string;
+  visualPrompt: string;
+  startSec: number;
+  endSec: number;
+}
+
+/** Paquet de contenu produit par les agents 2 à 5. */
+export interface JobContent {
+  hook: string;
+  segments: ScriptSegment[];
+  visualPrompts: string[];
+  thumbnailText: string;
+  thumbnailPrompt: string;
+  imagePostPrompts: string[];
+  imageCount: number;
+  imageStyle: string;
+  trendSource: string | null;
+}
+
+export interface QaIssue {
+  code: string;
+  severity: "info" | "warning" | "blocking";
+  message: string;
+}
+
+export interface QaReport {
+  verdict: "pass" | "draft" | "block";
+  score: number;
+  issues: QaIssue[];
+  checkedAt: string;
 }
 
 export interface Job {
@@ -72,6 +124,14 @@ export interface Job {
   scheduledFor: string | null;
   approvedAt: string | null;
   publishedAt: string | null;
+  targetDurationSec: number;
+  imageCount: number;
+  platforms: Platform[];
+  dryRun: boolean;
+  characterName: string;
+  characterColor: string;
+  content: JobContent | null;
+  qaReport: QaReport | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -92,6 +152,8 @@ export interface JobMetadata {
   tags: string[];
   voiceoverScript: string;
   pixabaySearchQueries: string[];
+  content: JobContent;
+  qaReport: QaReport | null;
 }
 
 export interface UpcomingSlot {
@@ -108,7 +170,13 @@ export interface EnvCheck {
   name: string;
   label: string;
   description: string;
-  group: "Application" | "Base de données" | "IA & médias" | "Automatisation" | "YouTube";
+  group:
+    | "Application"
+    | "Base de données"
+    | "IA & médias"
+    | "Automatisation"
+    | "YouTube"
+    | "Distribution";
   status: EnvStatus;
   detail: string;
 }
@@ -119,6 +187,7 @@ export const JOB_STATUS_ORDER: JobStatus[] = [
   "uploading",
   "queued",
   "scheduled",
+  "blocked",
   "failed",
   "published",
   "rejected",

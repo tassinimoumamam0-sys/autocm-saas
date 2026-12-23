@@ -1,6 +1,7 @@
 import { ActionButton } from "./action-button";
 import { Icon } from "./icon";
 import { StatusBadge } from "./status-badge";
+import { PLATFORMS } from "@/lib/constants";
 import type { Job } from "@/lib/types";
 import { formatDateTime } from "@/lib/time";
 
@@ -10,6 +11,13 @@ function formatShort(format: Job["format"]): string {
 
 function formatMode(mode: Job["mode"]): string {
   return mode === "auto" ? "Publication automatique" : "Validation avant publication";
+}
+
+function formatPlatforms(platforms: Job["platforms"]): string {
+  const labels = platforms.map(
+    (value) => PLATFORMS.find((item) => item.value === value)?.label ?? value,
+  );
+  return labels.join(" + ");
 }
 
 export function JobCard({ job, timezone }: { job: Job; timezone: string }) {
@@ -33,7 +41,12 @@ export function JobCard({ job, timezone }: { job: Job; timezone: string }) {
               {isScheduled ? `Créneau ${dateLabel}` : "Génération manuelle"}
             </span>
             <span className="badge badge-neutral">{formatShort(job.format)}</span>
+            <span className="badge badge-neutral">{job.targetDurationSec} s</span>
+            <span className="badge badge-neutral">{formatPlatforms(job.platforms)}</span>
             <span className="badge badge-neutral">{formatMode(job.mode)}</span>
+            {job.dryRun ? (
+              <span className="badge badge-warn">Simulation (dry-run)</span>
+            ) : null}
           </div>
           <h3 className="mt-3 text-balance text-base font-semibold leading-snug text-ink">
             {job.title}
@@ -52,6 +65,7 @@ export function JobCard({ job, timezone }: { job: Job; timezone: string }) {
               </span>
             ) : null}
             <span>{job.language === "en" ? "English" : "Français"}</span>
+            <span>{job.imageCount} image{job.imageCount > 1 ? "s" : ""} (post)</span>
           </p>
         </div>
 
@@ -76,7 +90,7 @@ export function JobCard({ job, timezone }: { job: Job; timezone: string }) {
             </>
           ) : null}
 
-          {job.status === "failed" ? (
+          {job.status === "failed" || job.status === "blocked" ? (
             <ActionButton
               endpoint={`/api/jobs/${job.id}/retry`}
               label="Relancer le rendu"
@@ -114,11 +128,28 @@ export function JobCard({ job, timezone }: { job: Job; timezone: string }) {
         <div className="mt-4 rounded-xl border border-transparent bg-danger-soft p-4">
           <p className="flex items-center gap-2 text-xs font-semibold text-danger">
             <Icon name="alert" size={15} />
-            <span>Détail de l&apos;erreur</span>
+            <span>
+              {job.status === "blocked" ? "Blocage contrôle qualité" : "Détail de l'erreur"}
+            </span>
           </p>
           <p className="mt-2 whitespace-pre-wrap break-words font-mono text-[11.5px] leading-relaxed text-danger">
             {job.errorMessage}
           </p>
+        </div>
+      ) : null}
+
+      {job.qaReport && job.status !== "blocked" && job.qaReport.issues.length > 0 ? (
+        <div className="mt-4 rounded-xl bg-warn-soft p-4">
+          <p className="text-xs font-semibold text-warn">
+            Contrôle qualité : {job.qaReport.verdict} (score {job.qaReport.score})
+          </p>
+          <ul className="mt-2 space-y-1 text-[11.5px] leading-relaxed text-warn">
+            {job.qaReport.issues.slice(0, 5).map((issue, index) => (
+              <li key={`${issue.code}-${index}`}>
+                [{issue.severity}] {issue.message}
+              </li>
+            ))}
+          </ul>
         </div>
       ) : null}
 
@@ -129,11 +160,11 @@ export function JobCard({ job, timezone }: { job: Job; timezone: string }) {
             size={14}
             className="transition-transform group-open:rotate-90"
           />
-          <span>Voir le script, la description et les tags</span>
+          <span>Voir le script, la description et les prompts visuels</span>
         </summary>
         <div className="mt-4 space-y-4 rounded-2xl bg-panel-2 p-4">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Description YouTube</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">Description</p>
             <p className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">
               {job.description}
             </p>
@@ -157,11 +188,11 @@ export function JobCard({ job, timezone }: { job: Job; timezone: string }) {
             </div>
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-                Requêtes visuelles Pixabay
+                Prompts visuels (images IA — {job.characterName}, {job.characterColor})
               </p>
               <div className="mt-2 flex flex-wrap gap-1.5">
-                {job.pixabaySearchQueries.map((query) => (
-                  <span key={query} className="badge badge-neutral font-mono text-[10.5px]">
+                {job.pixabaySearchQueries.map((query, index) => (
+                  <span key={`${query}-${index}`} className="badge badge-neutral font-mono text-[10.5px]">
                     {query}
                   </span>
                 ))}

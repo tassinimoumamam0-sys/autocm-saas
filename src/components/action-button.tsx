@@ -17,6 +17,10 @@ interface ActionButtonProps {
   title?: string;
 }
 
+/**
+ * Bouton d'action authentifié : appelle une route API puis rafraîchit les
+ * données serveur. Affiche l'erreur exacte renvoyée par l'API.
+ */
 export function ActionButton({
   endpoint,
   method = "POST",

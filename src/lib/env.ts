@@ -15,6 +15,7 @@ interface EnvDefinition {
   label: string;
   description: string;
   group: EnvCheck["group"];
+  optional?: boolean;
 }
 
 export const ENV_DEFINITIONS: EnvDefinition[] = [
@@ -45,13 +46,7 @@ export const ENV_DEFINITIONS: EnvDefinition[] = [
   {
     name: "GEMINI_API_KEY",
     label: "Clé API Gemini",
-    description: "Génère les scripts, titres, descriptions et requêtes visuelles.",
-    group: "IA & médias",
-  },
-  {
-    name: "PIXABAY_API_KEY",
-    label: "Clé API Pixabay",
-    description: "Télécharge les clips vidéo libres de droits dans GitHub Actions.",
+    description: "Génère la veille, les scripts, les prompts visuels et le SEO.",
     group: "IA & médias",
   },
   {
@@ -90,6 +85,48 @@ export const ENV_DEFINITIONS: EnvDefinition[] = [
     description: "Échange le code OAuth contre des jetons YouTube.",
     group: "YouTube",
   },
+  {
+    name: "IMAGE_PROVIDER",
+    label: "Fournisseur d'images IA",
+    description: "pollinations (défaut gratuit) ou huggingface (HF_TOKEN requis).",
+    group: "IA & médias",
+    optional: true,
+  },
+  {
+    name: "HF_TOKEN",
+    label: "Jeton Hugging Face (option)",
+    description: "Requis seulement si IMAGE_PROVIDER=huggingface.",
+    group: "IA & médias",
+    optional: true,
+  },
+  {
+    name: "TIKTOK_ACCESS_TOKEN",
+    label: "Jeton TikTok (option)",
+    description: "Cross-post TikTok via Content Posting API (app auditée requise).",
+    group: "Distribution",
+    optional: true,
+  },
+  {
+    name: "FACEBOOK_PAGE_ID",
+    label: "ID de Page Facebook (option)",
+    description: "Page cible pour le cross-post des Reels.",
+    group: "Distribution",
+    optional: true,
+  },
+  {
+    name: "FACEBOOK_PAGE_ACCESS_TOKEN",
+    label: "Jeton de Page Facebook (option)",
+    description: "Graph API video_reels (App Review requise pour publication publique).",
+    group: "Distribution",
+    optional: true,
+  },
+  {
+    name: "DRY_RUN",
+    label: "Mode simulation (option)",
+    description: "1 = tout générer sans publication réelle (Vercel et Actions).",
+    group: "Automatisation",
+    optional: true,
+  },
 ];
 
 function isValidHttpUrl(value: string): boolean {
@@ -119,10 +156,13 @@ function envValue(name: string): string {
   return process.env[name]?.trim() ?? "";
 }
 
-function evaluate(name: string): { status: EnvStatus; detail: string } {
+function evaluate(name: string, optional = false): { status: EnvStatus; detail: string } {
   const value = envValue(name);
 
   if (!value) {
+    if (optional) {
+      return { status: "ok", detail: "Optionnel (absent)." };
+    }
     if (name === "TURSO_AUTH_TOKEN" && envValue("TURSO_DATABASE_URL").startsWith("file:")) {
       return { status: "ok", detail: "Non requis avec une base locale." };
     }
@@ -157,6 +197,13 @@ function evaluate(name: string): { status: EnvStatus; detail: string } {
       return value.endsWith(".apps.googleusercontent.com")
         ? { status: "ok", detail: "Format de Client ID Google reconnu." }
         : { status: "invalid", detail: "Un Client ID Google se termine par .apps.googleusercontent.com." };
+    case "IMAGE_PROVIDER": {
+      const normalized = value.toLowerCase();
+      if (normalized === "pollinations" || normalized === "huggingface") {
+        return { status: "ok", detail: `Fournisseur d'images : ${normalized}.` };
+      }
+      return { status: "invalid", detail: "Valeurs acceptées : pollinations ou huggingface." };
+    }
     default:
       return { status: "ok", detail: "Valeur présente." };
   }
@@ -168,7 +215,7 @@ function evaluate(name: string): { status: EnvStatus; detail: string } {
  */
 export function checkEnvironment(): EnvCheck[] {
   return ENV_DEFINITIONS.map((definition) => {
-    const result = evaluate(definition.name);
+    const result = evaluate(definition.name, definition.optional === true);
     return { ...definition, ...result };
   });
 }

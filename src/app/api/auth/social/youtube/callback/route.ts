@@ -27,6 +27,7 @@ function errorReason(error: unknown): string {
   return "unknown";
 }
 
+/** Callback OAuth Google : échange le code, chiffre les jetons et les stocke. */
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const state = url.searchParams.get("state") ?? "";

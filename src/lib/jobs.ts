@@ -1,18 +1,38 @@
 import { logActivity } from "./activities";
 import { listActiveAgentSettings } from "./agent";
-import { JOB_STATUSES, type AgentMode, type JobStatus, type LanguageCode, type VideoFormat } from "./constants";
+import {
+  DEFAULT_CHARACTER_COLOR,
+  DEFAULT_CHARACTER_NAME,
+  DEFAULT_IMAGE_COUNT,
+  DEFAULT_PLATFORMS,
+  DEFAULT_VIDEO_DURATION,
+  JOB_STATUSES,
+  PLATFORM_VALUES,
+  type AgentMode,
+  type JobStatus,
+  type LanguageCode,
+  type Platform,
+  type VideoFormat,
+} from "./constants";
 import { newId } from "./crypto";
 import { dbExecute, firstRow, rowsToObjects } from "./db";
 import { errorMessage } from "./http";
-import { generateVideoMetadata } from "./gemini";
 import { dispatchYouTubeWorkflow } from "./github";
+import { generateContentPackage } from "./pipeline";
 import {
   addDaysToDateStr,
   formatSlotLabel,
   getDayBoundsUtc,
   zonedDateTimeToUtc,
 } from "./time";
-import type { AgentSettings, Job, JobMetadata, UpcomingSlot } from "./types";
+import type {
+  AgentSettings,
+  Job,
+  JobContent,
+  JobMetadata,
+  QaReport,
+  UpcomingSlot,
+} from "./types";
 import { getValidAccessToken, getYoutubeAccount } from "./youtube";
 
 export const CRON_WINDOW_MINUTES = 55;
@@ -49,6 +69,14 @@ interface JobRow {
   scheduled_for: string | null;
   approved_at: string | null;
   published_at: string | null;
+  target_duration_sec: number | null;
+  image_count: number | null;
+  platforms: string | null;
+  dry_run: number | null;
+  character_name: string | null;
+  character_color: string | null;
+  content_json: string | null;
+  qa_json: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -56,9 +84,12 @@ interface JobRow {
 const JOB_COLUMNS = `id, user_id, title, description, tags, voiceover_script,
   pixabay_search_queries, language, niche, format, voice, mode, status,
   youtube_video_id, youtube_url, error_message, workflow_run_id, schedule_key,
-  scheduled_for, approved_at, published_at, created_at, updated_at`;
+  scheduled_for, approved_at, published_at, target_duration_sec, image_count,
+  platforms, dry_run, character_name, character_color, content_json, qa_json,
+  created_at, updated_at`;
 
-function parseStringList(raw: string): string[] {
+function parseStringList(raw: string | null): string[] {
+  if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -66,6 +97,27 @@ function parseStringList(raw: string): string[] {
   } catch {
     return [];
   }
+}
+
+function parseJsonObject<T>(raw: string | null): T | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return parsed as T;
+  } catch {
+    return null;
+  }
+}
+
+function parsePlatforms(raw: string | null): Platform[] {
+  const values = parseStringList(raw).filter((item): item is Platform =>
+    (PLATFORM_VALUES as string[]).includes(item),
+  );
+  const unique = Array.from(new Set(values));
+  if (unique.length === 0) return [...DEFAULT_PLATFORMS];
+  if (!unique.includes("youtube")) unique.unshift("youtube");
+  return unique;
 }
 
 function asJobStatus(value: string): JobStatus {
@@ -97,6 +149,16 @@ function mapJobRow(row: JobRow): Job {
     scheduledFor: row.scheduled_for,
     approvedAt: row.approved_at,
     publishedAt: row.published_at,
+    targetDurationSec: Number(row.target_duration_sec) > 0
+      ? Number(row.target_duration_sec)
+      : DEFAULT_VIDEO_DURATION,
+    imageCount: Number(row.image_count) > 0 ? Number(row.image_count) : DEFAULT_IMAGE_COUNT,
+    platforms: parsePlatforms(row.platforms),
+    dryRun: Number(row.dry_run) === 1,
+    characterName: row.character_name || DEFAULT_CHARACTER_NAME,
+    characterColor: row.character_color || DEFAULT_CHARACTER_COLOR,
+    content: parseJsonObject<JobContent>(row.content_json),
+    qaReport: parseJsonObject<QaReport>(row.qa_json),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -156,6 +218,23 @@ export async function listJobs(
         [userId, limit],
       );
   return rowsToObjects<JobRow>(result).map(mapJobRow);
+}
+
+/** Derniers scripts (voix off) pour la détection de contenu réutilisé (QA). */
+export async function listRecentScripts(
+  userId: string,
+  limit = 20,
+): Promise<string[]> {
+  const safeLimit = Math.min(50, Math.max(1, limit));
+  const result = await dbExecute(
+    `SELECT voiceover_script FROM jobs
+     WHERE user_id = ? AND length(voiceover_script) > 20
+     ORDER BY created_at DESC LIMIT ?`,
+    [userId, safeLimit],
+  );
+  return rowsToObjects<{ voiceover_script: string }>(result)
+    .map((row) => row.voiceover_script)
+    .filter((text) => typeof text === "string" && text.trim().length > 0);
 }
 
 export async function countJobsCreatedBetween(
@@ -349,9 +428,11 @@ export interface CreateJobInput {
   scheduledFor?: string | null;
 }
 
-/** Enregistre une tâche avec le statut `queued`. */
+/** Enregistre une tâche `queued` (ou `blocked` si le QA est bloquant). */
 export async function createJobRecord(input: CreateJobInput): Promise<Job> {
   const now = new Date().toISOString();
+  const blocked = input.metadata.qaReport?.verdict === "block";
+  const status: JobStatus = blocked ? "blocked" : "queued";
   const job: Job = {
     id: newId(),
     userId: input.userId,
@@ -365,15 +446,28 @@ export async function createJobRecord(input: CreateJobInput): Promise<Job> {
     format: input.settings.format,
     voice: input.settings.voice,
     mode: input.settings.mode,
-    status: "queued",
+    status,
     youtubeVideoId: null,
     youtubeUrl: null,
-    errorMessage: null,
+    errorMessage: blocked
+      ? input.metadata.qaReport?.issues
+          .filter((issue) => issue.severity === "blocking")
+          .map((issue) => `[${issue.code}] ${issue.message}`)
+          .join(" ") ?? "Contrôle qualité bloquant."
+      : null,
     workflowRunId: null,
     scheduleKey: input.scheduleKey ?? null,
     scheduledFor: input.scheduledFor ?? null,
     approvedAt: null,
     publishedAt: null,
+    targetDurationSec: input.settings.targetDurationSec,
+    imageCount: input.settings.imageCount,
+    platforms: input.settings.platforms,
+    dryRun: input.settings.dryRun,
+    characterName: input.settings.characterName,
+    characterColor: input.settings.characterColor,
+    content: input.metadata.content,
+    qaReport: input.metadata.qaReport,
     createdAt: now,
     updatedAt: now,
   };
@@ -383,8 +477,11 @@ export async function createJobRecord(input: CreateJobInput): Promise<Job> {
        id, user_id, title, description, tags, voiceover_script,
        pixabay_search_queries, language, niche, format, voice, mode, status,
        youtube_video_id, youtube_url, error_message, workflow_run_id,
-       schedule_key, scheduled_for, approved_at, published_at, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', NULL, NULL, NULL, NULL, ?, ?, NULL, NULL, ?, ?)`,
+       schedule_key, scheduled_for, approved_at, published_at,
+       target_duration_sec, image_count, platforms, dry_run, character_name,
+       character_color, content_json, qa_json, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL,
+       ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       job.id,
       job.userId,
@@ -398,8 +495,18 @@ export async function createJobRecord(input: CreateJobInput): Promise<Job> {
       job.format,
       job.voice,
       job.mode,
+      job.status,
+      job.errorMessage,
       job.scheduleKey,
       job.scheduledFor,
+      job.targetDurationSec,
+      job.imageCount,
+      JSON.stringify(job.platforms),
+      job.dryRun ? 1 : 0,
+      job.characterName,
+      job.characterColor,
+      job.content ? JSON.stringify(job.content) : null,
+      job.qaReport ? JSON.stringify(job.qaReport) : null,
       job.createdAt,
       job.updatedAt,
     ],
@@ -422,9 +529,16 @@ export async function createAndDispatchJob(input: CreateJobInput): Promise<Job> 
     userId: job.userId,
     jobId: job.id,
     type: "job_created",
-    level: "info",
-    message: `Nouvelle tâche créée : « ${job.title} ».`,
+    level: job.status === "blocked" ? "warning" : "info",
+    message:
+      job.status === "blocked"
+        ? `Tâche bloquée par le contrôle qualité : « ${job.title} ».`
+        : `Nouvelle tâche créée : « ${job.title} ».`,
   });
+
+  if (job.status === "blocked") {
+    return job;
+  }
 
   try {
     await dispatchYouTubeWorkflow({ jobId: job.id, action: "generate" });
@@ -472,7 +586,7 @@ export async function rejectJobRecord(jobId: string): Promise<void> {
   );
 }
 
-/** Remet une tâche en échec dans la file pour un nouveau rendu complet. */
+/** Remet une tâche en échec ou bloquée dans la file pour un nouveau rendu. */
 export async function prepareJobRetry(jobId: string): Promise<void> {
   const now = new Date().toISOString();
   await dbExecute(
@@ -480,7 +594,7 @@ export async function prepareJobRetry(jobId: string): Promise<void> {
      SET status = 'queued', error_message = NULL, youtube_video_id = NULL,
          youtube_url = NULL, workflow_run_id = NULL, approved_at = NULL,
          published_at = NULL, updated_at = ?
-     WHERE id = ? AND status = 'failed'`,
+     WHERE id = ? AND status IN ('failed', 'blocked')`,
     [now, jobId],
   );
 }
@@ -499,8 +613,8 @@ export interface CronResult {
 
 /**
  * Traite tous les agents actifs : pour chaque créneau dû, vérifie la chaîne
- * YouTube et le quota, génère le contenu avec Gemini, enregistre la tâche puis
- * déclenche le workflow.
+ * YouTube et le quota, exécute la chaîne des 9 agents (Gemini + QA), enregistre
+ * la tâche puis déclenche le workflow.
  */
 export async function processCron(now = new Date()): Promise<CronResult> {
   const result: CronResult = {
@@ -544,6 +658,8 @@ export async function processCron(now = new Date()): Promise<CronResult> {
       continue;
     }
 
+    const previousScripts = await listRecentScripts(userId);
+
     for (const slot of dueSlots) {
       if (existingKeys.has(slot.scheduleKey)) continue;
 
@@ -555,14 +671,14 @@ export async function processCron(now = new Date()): Promise<CronResult> {
 
       let metadata: JobMetadata;
       try {
-        metadata = await generateVideoMetadata(settings);
+        metadata = await generateContentPackage(settings, { previousScripts });
       } catch (error) {
-        const message = errorMessage(error, "Échec de la génération du script.");
+        const message = errorMessage(error, "Échec de la génération du contenu.");
         await logActivity({
           userId,
           type: "script_failed",
           level: "error",
-          message: `Planificateur : échec de la génération du script — ${message}`,
+          message: `Planificateur : échec de la génération du contenu — ${message}`,
         });
         result.errors.push({ userId, message });
         break;

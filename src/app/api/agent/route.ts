@@ -16,6 +16,7 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/** Met à jour les réglages de l'agent (niche, langue, rythme, mode…). */
 export async function PATCH(request: Request) {
   const originError = rejectUntrustedOrigin(request);
   if (originError) return originError;
@@ -48,6 +49,7 @@ export async function PATCH(request: Request) {
   }
 }
 
+/** Retourne les réglages courants (créés par défaut si besoin). */
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) return apiError("Authentification requise.", 401);

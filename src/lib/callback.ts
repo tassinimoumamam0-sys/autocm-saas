@@ -19,6 +19,7 @@ export const CALLBACK_STATUSES = [
   "uploading",
   "published",
   "failed",
+  "blocked",
 ] as const;
 
 export type CallbackStatus = (typeof CALLBACK_STATUSES)[number];
@@ -106,12 +107,6 @@ export async function applyWorkflowCallback(
     }
 
     case "awaiting_approval": {
-      if (job.mode !== "approval") {
-        throw new CallbackError(
-          "Cette tâche est en publication automatique : la validation n'est pas applicable.",
-          409,
-        );
-      }
       if (!runIdRaw || !isValidRunId(runIdRaw)) {
         throw new CallbackError(
           "workflowRunId (identifiant numérique du run GitHub) est requis pour la validation.",
@@ -138,7 +133,9 @@ export async function applyWorkflowCallback(
         jobId: job.id,
         type: "job_awaiting_approval",
         level: "warning",
-        message: `Vidéo prête, en attente de votre validation : « ${job.title} ».`,
+        message: job.dryRun
+          ? `Simulation terminée (aucune publication réelle) : « ${job.title} ». Artefact disponible 30 jours.`
+          : `Vidéo prête, en attente de votre validation : « ${job.title} ».`,
       });
       break;
     }
@@ -170,7 +167,7 @@ export async function applyWorkflowCallback(
         jobId: job.id,
         type: "job_uploading",
         level: "info",
-        message: `Envoi de la vidéo vers YouTube : « ${job.title} ».`,
+        message: `Envoi de la vidéo vers les plateformes : « ${job.title} ».`,
       });
       break;
     }
@@ -226,7 +223,33 @@ export async function applyWorkflowCallback(
         jobId: job.id,
         type: "job_published",
         level: "success",
-        message: `Vidéo publiée sur YouTube : « ${job.title} ».`,
+        message: `Vidéo publiée : « ${job.title} » (${youtubeUrl}).`,
+      });
+      break;
+    }
+
+    case "blocked": {
+      if (job.status === "published" || job.status === "rejected") {
+        return { job, ignored: true };
+      }
+      const message =
+        cleanString(input.errorMessage, 4000) ??
+        "Contrôle qualité bloquant : publication refusée.";
+      if (job.status === "blocked" && job.errorMessage === message) {
+        return { job, ignored: true };
+      }
+      await dbExecute(
+        `UPDATE jobs
+         SET status = 'blocked', error_message = ?, updated_at = ?
+         WHERE id = ? AND status NOT IN ('published', 'rejected')`,
+        [message, now, job.id],
+      );
+      await logActivity({
+        userId: job.userId,
+        jobId: job.id,
+        type: "job_blocked",
+        level: "warning",
+        message: `Contrôle qualité bloquant pour « ${job.title} » : ${message}`,
       });
       break;
     }

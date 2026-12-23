@@ -1,8 +1,10 @@
-name: AutoCM · Pipeline vidéo YouTube
+name: AutoCM · Pipeline multi-plateformes
 
 # Déclenché uniquement par l'application (workflow_dispatch) avec l'identifiant
-# de tâche Turso. Aucun secret n'est transmis au workflow : le script lit la
-# tâche via l'API AutoCM protégée par CRON_SECRET.
+# de tâche Turso. Aucun secret applicatif n'est transmis au workflow : le script
+# lit la tâche via l'API AutoCM protégée par CRON_SECRET. Les jetons de
+# distribution (TikTok, Facebook) sont optionnels : s'ils sont absents, le
+# cross-post est ignoré sans faire échouer la publication YouTube.
 on:
   workflow_dispatch:
     inputs:
@@ -29,20 +31,30 @@ concurrency:
 
 jobs:
   pipeline:
-    name: Rendu et publication YouTube
+    name: Rendu, QA technique et distribution
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       APP_URL: ${{ vars.APP_URL || secrets.APP_URL }}
       CRON_SECRET: ${{ secrets.CRON_SECRET }}
-      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
-      YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS || 'public' }}
       JOB_ID: ${{ inputs.job_id }}
       ACTION: ${{ inputs.action }}
       WORK_DIR: ${{ runner.temp }}/autocm
       GITHUB_TOKEN: ${{ github.token }}
       GITHUB_REPOSITORY: ${{ github.repository }}
       GITHUB_RUN_ID: ${{ github.run_id }}
+      # --- Images IA (gratuit par défaut, sans clé) ---
+      IMAGE_PROVIDER: ${{ vars.IMAGE_PROVIDER || 'pollinations' }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
+      POLLINATIONS_TOKEN: ${{ secrets.POLLINATIONS_TOKEN }}
+      # --- Distribution ---
+      YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS || 'public' }}
+      TIKTOK_ACCESS_TOKEN: ${{ secrets.TIKTOK_ACCESS_TOKEN }}
+      TIKTOK_PRIVACY_STATUS: ${{ vars.TIKTOK_PRIVACY_STATUS || 'SELF_ONLY' }}
+      FACEBOOK_PAGE_ID: ${{ vars.FACEBOOK_PAGE_ID || secrets.FACEBOOK_PAGE_ID }}
+      FACEBOOK_PAGE_ACCESS_TOKEN: ${{ secrets.FACEBOOK_PAGE_ACCESS_TOKEN }}
+      # --- Simulation globale (optionnel : 1 = aucune publication réelle) ---
+      DRY_RUN: ${{ vars.DRY_RUN || '0' }}
 
     steps:
       - name: Récupérer le dépôt
@@ -66,13 +78,17 @@ jobs:
         id: pipeline
         run: python scripts/render_video.py run
 
-      - name: Archiver la vidéo pour validation (mode validation uniquement)
+      - name: Archiver la vidéo pour validation (validation ou simulation)
         id: artifact
         if: ${{ success() && steps.pipeline.outputs.awaiting_approval == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: autocm-${{ inputs.job_id }}
-          path: ${{ runner.temp }}/autocm/final.mp4
+          path: |
+            ${{ runner.temp }}/autocm/final.mp4
+            ${{ runner.temp }}/autocm/thumbnail.jpg
+            ${{ runner.temp }}/autocm/posts
+            ${{ runner.temp }}/autocm/package.json
           retention-days: 30
           if-no-files-found: error
 

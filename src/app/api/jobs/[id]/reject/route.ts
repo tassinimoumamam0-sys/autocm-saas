@@ -10,6 +10,7 @@ interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
+/** Rejette une vidéo en attente de validation : elle ne sera pas publiée. */
 export async function POST(request: Request, context: RouteContext) {
   const originError = rejectUntrustedOrigin(request);
   if (originError) return originError;

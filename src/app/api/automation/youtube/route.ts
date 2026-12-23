@@ -5,6 +5,10 @@ import { getJobById } from "@/lib/jobs";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/**
+ * Appelé par GitHub Actions : GET /api/automation/youtube?jobId=...
+ * Retourne les données de la tâche nécessaires au rendu (sans secret).
+ */
 export async function GET(request: Request) {
   const denied = requireAutomationAuth(request);
   if (denied) return denied;
@@ -34,6 +38,14 @@ export async function GET(request: Request) {
         workflowRunId: job.workflowRunId,
         scheduleKey: job.scheduleKey,
         scheduledFor: job.scheduledFor,
+        targetDurationSec: job.targetDurationSec,
+        imageCount: job.imageCount,
+        platforms: job.platforms,
+        dryRun: job.dryRun,
+        characterName: job.characterName,
+        characterColor: job.characterColor,
+        content: job.content,
+        qaReport: job.qaReport,
         createdAt: job.createdAt,
       },
     });

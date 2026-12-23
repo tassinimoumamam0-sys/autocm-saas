@@ -93,6 +93,7 @@ export default async function DashboardPage() {
       ) : null}
 
       <section className="animate-in grid gap-4 md:grid-cols-2 xl:grid-cols-3" aria-label="État de l'agent">
+        {/* Agent */}
         <article className="card flex flex-col p-5 sm:p-6">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -159,6 +160,7 @@ export default async function DashboardPage() {
           </div>
         </article>
 
+        {/* YouTube */}
         <article className="card flex flex-col p-5 sm:p-6">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -252,6 +254,7 @@ export default async function DashboardPage() {
           )}
         </article>
 
+        {/* Quota */}
         <article className="card flex flex-col p-5 sm:p-6 md:col-span-2 xl:col-span-1">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -312,6 +315,7 @@ export default async function DashboardPage() {
         </article>
       </section>
 
+      {/* Configuration */}
       <section className="card animate-in mt-5 p-5 sm:p-6" aria-labelledby="config-title">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex items-start gap-3">
@@ -362,6 +366,7 @@ export default async function DashboardPage() {
         </div>
       </section>
 
+      {/* Publications + activité */}
       <section className="mt-5 grid gap-5 xl:grid-cols-[1.05fr_0.95fr]">
         <article className="card animate-in p-5 sm:p-6">
           <div className="flex items-center justify-between gap-3">

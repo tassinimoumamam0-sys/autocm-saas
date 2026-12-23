@@ -2,6 +2,7 @@
 
 import { Icon } from "./icon";
 
+/** Bascule clair/sombre. L'icône affichée dépend du thème courant (CSS). */
 export function ThemeToggle() {
   function toggleTheme() {
     const root = document.documentElement;

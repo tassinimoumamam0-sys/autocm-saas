@@ -15,6 +15,10 @@ function optionalString(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
+/**
+ * Appelé par GitHub Actions : POST /api/automation/youtube/callback
+ * { jobId, status, youtubeVideoId?, youtubeUrl?, errorMessage?, workflowRunId? }
+ */
 export async function POST(request: Request) {
   const denied = requireAutomationAuth(request);
   if (denied) return denied;

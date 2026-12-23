@@ -23,6 +23,7 @@ interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
+/** Relance une tâche en échec : nouveau rendu complet avec les mêmes métadonnées. */
 export async function POST(request: Request, context: RouteContext) {
   const originError = rejectUntrustedOrigin(request);
   if (originError) return originError;
@@ -35,8 +36,8 @@ export async function POST(request: Request, context: RouteContext) {
     assertEnvironmentReady();
     const job = await getJobForUser(id, user.id);
     if (!job) return apiError("Tâche introuvable.", 404);
-    if (job.status !== "failed") {
-      return apiError("Seule une tâche en échec peut être relancée.", 409);
+    if (job.status !== "failed" && job.status !== "blocked") {
+      return apiError("Seule une tâche en échec ou bloquée peut être relancée.", 409);
     }
 
     const settings = await getAgentSettings(user.id);

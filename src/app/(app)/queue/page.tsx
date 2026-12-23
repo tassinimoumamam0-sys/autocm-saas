@@ -66,6 +66,7 @@ export default async function QueuePage({
         </div>
       ) : null}
 
+      {/* Filtres */}
       <div className="animate-in mb-5 flex flex-wrap items-center gap-2" role="navigation" aria-label="Filtrer les tâches par statut">
         <Link
           href="/queue"

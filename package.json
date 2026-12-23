@@ -8,6 +8,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
+    "test": "tsx --test src/lib/agents/researcher.test.ts src/lib/agents/scriptwriter.test.ts src/lib/agents/visual-director.test.ts src/lib/agents/thumbnail.test.ts src/lib/agents/image-post.test.ts src/lib/agents/voiceover.test.ts src/lib/agents/editor.test.ts src/lib/agents/publisher.test.ts src/lib/agents/qa.test.ts",
     "db:init": "tsx scripts/init-db.ts"
   },
   "dependencies": {

@@ -9,6 +9,7 @@ interface GenerateButtonProps {
   disabledReason?: string;
 }
 
+/** Bouton « Générer maintenant » : lance le flux complet de création. */
 export function GenerateButton({ disabled = false, disabledReason }: GenerateButtonProps) {
   const router = useRouter();
   const [pending, setPending] = useState(false);

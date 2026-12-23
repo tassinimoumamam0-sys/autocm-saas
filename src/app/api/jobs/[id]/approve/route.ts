@@ -22,6 +22,7 @@ interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
+/** Approuve une vidéo en attente et déclenche son envoi vers YouTube. */
 export async function POST(request: Request, context: RouteContext) {
   const originError = rejectUntrustedOrigin(request);
   if (originError) return originError;

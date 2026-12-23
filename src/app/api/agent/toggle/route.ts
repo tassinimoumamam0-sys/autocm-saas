@@ -11,6 +11,7 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/** Active ou met en pause l'agent. */
 export async function POST(request: Request) {
   const originError = rejectUntrustedOrigin(request);
   if (originError) return originError;

@@ -3,13 +3,14 @@ import { getAgentSettings } from "@/lib/agent";
 import { getCurrentUser } from "@/lib/auth";
 import { SecretConfigurationError } from "@/lib/crypto";
 import { assertEnvironmentReady, ConfigurationError } from "@/lib/env";
-import { generateVideoMetadata } from "@/lib/gemini";
 import { apiError, apiJson, errorMessage, rejectUntrustedOrigin } from "@/lib/http";
 import {
   createAndDispatchJob,
   DispatchFailure,
   getDailyQuota,
+  listRecentScripts,
 } from "@/lib/jobs";
+import { generateContentPackage } from "@/lib/pipeline";
 import {
   getValidAccessToken,
   getYoutubeAccount,
@@ -19,6 +20,11 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/**
+ * « Générer maintenant » : vérifie l'agent et YouTube, exécute la chaîne des
+ * 9 agents (avec QA), enregistre la tâche puis déclenche GitHub Actions.
+ * Une tâche bloquée par le QA est enregistrée sans déclenchement du workflow.
+ */
 export async function POST(request: Request) {
   const originError = rejectUntrustedOrigin(request);
   if (originError) return originError;
@@ -68,14 +74,15 @@ export async function POST(request: Request) {
 
     let metadata;
     try {
-      metadata = await generateVideoMetadata(settings);
+      const previousScripts = await listRecentScripts(user.id);
+      metadata = await generateContentPackage(settings, { previousScripts });
     } catch (error) {
-      const message = errorMessage(error, "La génération du script a échoué.");
+      const message = errorMessage(error, "La génération du contenu a échoué.");
       await logActivity({
         userId: user.id,
         type: "script_failed",
         level: "error",
-        message: `Échec de la génération du script : ${message}`,
+        message: `Échec de la génération du contenu : ${message}`,
       });
       return apiError(message, 502);
     }
@@ -86,6 +93,19 @@ export async function POST(request: Request) {
         settings,
         metadata,
       });
+      if (job.status === "blocked") {
+        return apiJson(
+          {
+            ok: false,
+            blocked: true,
+            job,
+            error:
+              job.errorMessage ??
+              "Contenu bloqué par le contrôle qualité : aucune publication ne sera faite.",
+          },
+          422,
+        );
+      }
       return apiJson({ ok: true, job }, 201);
     } catch (error) {
       if (error instanceof DispatchFailure) {

@@ -19,6 +19,7 @@ function errorRedirect(reason: string): NextResponse {
   return response;
 }
 
+/** Démarre le flux OAuth Google pour connecter (ou reconnecter) YouTube. */
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) {
@@ -43,6 +44,7 @@ export async function GET() {
   }
 }
 
+/** Déconnecte la chaîne YouTube et supprime les jetons chiffrés. */
 export async function DELETE(request: Request) {
   const originError = rejectUntrustedOrigin(request);
   if (originError) return originError;

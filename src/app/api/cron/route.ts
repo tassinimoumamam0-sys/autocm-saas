@@ -35,6 +35,7 @@ async function handle(request: Request) {
   }
 }
 
+/** Déclenché par cron-job.org avec Authorization: Bearer <CRON_SECRET>. */
 export async function GET(request: Request) {
   return handle(request);
 }

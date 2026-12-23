@@ -1,16 +1,28 @@
 import {
   AGENT_MODES,
+  CHARACTER_COLORS,
+  DEFAULT_CHARACTER_COLOR,
+  DEFAULT_CHARACTER_NAME,
+  DEFAULT_IMAGE_COUNT,
   DEFAULT_NICHE,
+  DEFAULT_PLATFORMS,
   DEFAULT_PREFERRED_TIMES,
   DEFAULT_TIMEZONE,
+  DEFAULT_VIDEO_DURATION,
+  IMAGE_POST_COUNTS,
   LANGUAGES,
   MAX_VIDEOS_PER_DAY,
+  MAX_VIDEO_DURATION,
+  MIN_VIDEO_DURATION,
+  PLATFORMS,
+  PLATFORM_VALUES,
   TIMEZONE_OPTIONS,
   VIDEO_FORMATS,
   VOICE_OPTIONS,
   defaultVoiceForLanguage,
   type AgentMode,
   type LanguageCode,
+  type Platform,
   type VideoFormat,
 } from "./constants";
 import { dbExecute, firstRow, rowsToObjects } from "./db";
@@ -27,6 +39,12 @@ interface AgentRow {
   videos_per_day: number;
   preferred_times: string;
   timezone: string;
+  target_duration_sec: number;
+  image_count: number;
+  platforms: string;
+  dry_run: number;
+  character_name: string;
+  character_color: string;
   created_at: string;
   updated_at: string;
 }
@@ -46,6 +64,29 @@ function parseStringArray(raw: string): string[] {
   } catch {
     return [];
   }
+}
+
+function parsePlatforms(raw: string): Platform[] {
+  const values = parseStringArray(raw).filter((item): item is Platform =>
+    (PLATFORM_VALUES as string[]).includes(item),
+  );
+  const unique = Array.from(new Set(values));
+  if (!unique.includes("youtube")) unique.unshift("youtube");
+  return unique;
+}
+
+function clampDuration(value: unknown): number {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return DEFAULT_VIDEO_DURATION;
+  return Math.min(MAX_VIDEO_DURATION, Math.max(MIN_VIDEO_DURATION, Math.round(numeric)));
+}
+
+function normalizeImageCount(value: unknown): number {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return DEFAULT_IMAGE_COUNT;
+  return (IMAGE_POST_COUNTS as readonly number[]).reduce((best, candidate) =>
+    Math.abs(candidate - numeric) < Math.abs(best - numeric) ? candidate : best,
+  );
 }
 
 function mapAgentRow(row: AgentRow): AgentSettings {
@@ -74,16 +115,24 @@ function mapAgentRow(row: AgentRow): AgentSettings {
     videosPerDay,
     preferredTimes: times.length > 0 ? times : ["18:00"],
     timezone: row.timezone || DEFAULT_TIMEZONE,
+    targetDurationSec: clampDuration(row.target_duration_sec),
+    imageCount: normalizeImageCount(row.image_count),
+    platforms: parsePlatforms(row.platforms),
+    dryRun: Number(row.dry_run) === 1,
+    characterName: (row.character_name || DEFAULT_CHARACTER_NAME).trim() || DEFAULT_CHARACTER_NAME,
+    characterColor: (row.character_color || DEFAULT_CHARACTER_COLOR).trim().toLowerCase() || DEFAULT_CHARACTER_COLOR,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
+const AGENT_COLUMNS = `user_id, is_active, niche, language, format, voice, mode,
+  videos_per_day, preferred_times, timezone, target_duration_sec, image_count,
+  platforms, dry_run, character_name, character_color, created_at, updated_at`;
+
 async function selectAgentSettings(userId: string): Promise<AgentSettings | null> {
   const result = await dbExecute(
-    `SELECT user_id, is_active, niche, language, format, voice, mode,
-            videos_per_day, preferred_times, timezone, created_at, updated_at
-     FROM agent_settings WHERE user_id = ?`,
+    `SELECT ${AGENT_COLUMNS} FROM agent_settings WHERE user_id = ?`,
     [userId],
   );
   const row = firstRow<AgentRow>(result);
@@ -95,14 +144,20 @@ async function insertAgentSettingsRow(userId: string): Promise<void> {
   await dbExecute(
     `INSERT OR IGNORE INTO agent_settings
       (user_id, is_active, niche, language, format, voice, mode,
-       videos_per_day, preferred_times, timezone, created_at, updated_at)
-     VALUES (?, 1, ?, 'fr', 'vertical', ?, 'approval', 1, ?, ?, ?, ?)`,
+       videos_per_day, preferred_times, timezone, target_duration_sec, image_count,
+       platforms, dry_run, character_name, character_color, created_at, updated_at)
+     VALUES (?, 1, ?, 'fr', 'vertical', ?, 'approval', 1, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
     [
       userId,
       DEFAULT_NICHE,
       defaultVoiceForLanguage("fr"),
       JSON.stringify([DEFAULT_PREFERRED_TIMES[2] ?? "18:00"]),
       DEFAULT_TIMEZONE,
+      DEFAULT_VIDEO_DURATION,
+      DEFAULT_IMAGE_COUNT,
+      JSON.stringify(DEFAULT_PLATFORMS),
+      DEFAULT_CHARACTER_NAME,
+      DEFAULT_CHARACTER_COLOR,
       now,
       now,
     ],
@@ -128,7 +183,9 @@ export async function updateAgentSettings(
   await dbExecute(
     `UPDATE agent_settings
      SET niche = ?, language = ?, format = ?, voice = ?, mode = ?,
-         videos_per_day = ?, preferred_times = ?, timezone = ?, updated_at = ?
+         videos_per_day = ?, preferred_times = ?, timezone = ?,
+         target_duration_sec = ?, image_count = ?, platforms = ?, dry_run = ?,
+         character_name = ?, character_color = ?, updated_at = ?
      WHERE user_id = ?`,
     [
       input.niche,
@@ -139,6 +196,12 @@ export async function updateAgentSettings(
       input.videosPerDay,
       JSON.stringify(input.preferredTimes),
       input.timezone,
+      input.targetDurationSec,
+      input.imageCount,
+      JSON.stringify(input.platforms),
+      input.dryRun ? 1 : 0,
+      input.characterName,
+      input.characterColor,
       now,
       userId,
     ],
@@ -161,9 +224,7 @@ export async function setAgentActive(
 /** Tous les agents actifs (utilisé par le planificateur). */
 export async function listActiveAgentSettings(): Promise<AgentSettings[]> {
   const result = await dbExecute(
-    `SELECT user_id, is_active, niche, language, format, voice, mode,
-            videos_per_day, preferred_times, timezone, created_at, updated_at
-     FROM agent_settings
+    `SELECT ${AGENT_COLUMNS} FROM agent_settings
      WHERE is_active = 1
      ORDER BY created_at ASC`,
   );
@@ -183,9 +244,7 @@ export function validateAgentSettingsInput(raw: unknown): AgentSettingsInput {
 
   const niche = typeof data.niche === "string" ? data.niche.trim().replace(/\s+/g, " ") : "";
   if (niche.length < 10 || niche.length > 600) {
-    throw new ValidationError(
-      "La thématique doit contenir entre 10 et 600 caractères.",
-    );
+    throw new ValidationError("La thématique doit contenir entre 10 et 600 caractères.");
   }
 
   const languageRaw = typeof data.language === "string" ? data.language : "";
@@ -253,6 +312,56 @@ export function validateAgentSettingsInput(raw: unknown): AgentSettingsInput {
     throw new ValidationError("Fuseau horaire non pris en charge.");
   }
 
+  const durationRaw = Number(data.targetDurationSec);
+  if (
+    !Number.isFinite(durationRaw) ||
+    !Number.isInteger(durationRaw) ||
+    durationRaw < MIN_VIDEO_DURATION ||
+    durationRaw > MAX_VIDEO_DURATION
+  ) {
+    throw new ValidationError(
+      `La durée vidéo doit être un entier entre ${MIN_VIDEO_DURATION} et ${MAX_VIDEO_DURATION} secondes.`,
+    );
+  }
+
+  const imageCountRaw = Number(data.imageCount);
+  if (!(IMAGE_POST_COUNTS as readonly number[]).includes(imageCountRaw)) {
+    throw new ValidationError("Le nombre d'images doit valoir 1, 3, 5 ou 10.");
+  }
+
+  if (!Array.isArray(data.platforms)) {
+    throw new ValidationError("Les plateformes cibles sont invalides.");
+  }
+  const platformValues = PLATFORMS.map((item) => item.value as string);
+  const platforms = Array.from(
+    new Set(
+      (data.platforms as unknown[]).filter(
+        (value): value is Platform =>
+          typeof value === "string" && platformValues.includes(value),
+      ),
+    ),
+  );
+  if (platforms.length === 0 || !platforms.includes("youtube")) {
+    throw new ValidationError("YouTube est obligatoire parmi les plateformes cibles.");
+  }
+
+  const dryRun = Boolean(data.dryRun);
+  if (typeof data.dryRun !== "undefined" && typeof data.dryRun !== "boolean") {
+    throw new ValidationError("Le mode simulation doit être un booléen.");
+  }
+
+  const characterName =
+    typeof data.characterName === "string" ? data.characterName.trim().slice(0, 40) : "";
+  if (characterName.length < 1) {
+    throw new ValidationError("Le nom du personnage est requis (1 à 40 caractères).");
+  }
+  const colorValues = CHARACTER_COLORS as readonly string[];
+  const characterColor =
+    typeof data.characterColor === "string" ? data.characterColor.trim().toLowerCase() : "";
+  if (!colorValues.includes(characterColor)) {
+    throw new ValidationError(`La couleur du personnage doit être : ${colorValues.join(", ")}.`);
+  }
+
   return {
     niche,
     language,
@@ -262,5 +371,11 @@ export function validateAgentSettingsInput(raw: unknown): AgentSettingsInput {
     videosPerDay,
     preferredTimes: [...times].sort(),
     timezone,
+    targetDurationSec: durationRaw,
+    imageCount: imageCountRaw,
+    platforms,
+    dryRun,
+    characterName,
+    characterColor,
   };
 }

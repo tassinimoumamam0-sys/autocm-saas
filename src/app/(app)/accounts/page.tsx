@@ -82,6 +82,7 @@ export default async function AccountsPage({
       ) : null}
 
       <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr]">
+        {/* Chaîne YouTube */}
         <section className="card animate-in p-5 sm:p-6" aria-labelledby="youtube-account-title">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
@@ -255,6 +256,7 @@ export default async function AccountsPage({
           )}
         </section>
 
+        {/* Colonne latérale */}
         <div className="space-y-5">
           <section className="card animate-in p-5 sm:p-6" aria-labelledby="oauth-uri-title">
             <div className="flex items-center gap-3">

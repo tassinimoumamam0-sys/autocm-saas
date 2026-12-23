@@ -4,7 +4,7 @@ import {
   type InStatement,
   type ResultSet,
 } from "@libsql/client";
-import { SCHEMA_STATEMENTS } from "./schema";
+import { SCHEMA_MIGRATIONS, SCHEMA_STATEMENTS } from "./schema";
 
 type ParameterizedStatement = Extract<InStatement, { sql: string }>;
 export type SqlArgs = NonNullable<ParameterizedStatement["args"]>;
@@ -41,6 +41,16 @@ export function getDb(): Client {
 async function runSchema(client: Client): Promise<void> {
   for (const statement of SCHEMA_STATEMENTS) {
     await client.execute(statement);
+  }
+  for (const migration of SCHEMA_MIGRATIONS) {
+    try {
+      await client.execute(migration);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (!/duplicate column/i.test(message)) {
+        throw error;
+      }
+    }
   }
 }
 

@@ -4,14 +4,21 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import {
   AGENT_MODES,
+  CHARACTER_COLORS,
   DEFAULT_PREFERRED_TIMES,
+  IMAGE_POST_COUNTS,
   LANGUAGES,
   MAX_VIDEOS_PER_DAY,
+  MAX_VIDEO_DURATION,
+  MIN_VIDEO_DURATION,
+  PLATFORMS,
   TIMEZONE_OPTIONS,
+  VIDEO_DURATIONS,
   VIDEO_FORMATS,
   VOICE_OPTIONS,
   defaultVoiceForLanguage,
   type LanguageCode,
+  type Platform,
 } from "@/lib/constants";
 import type { AgentSettings, AgentSettingsInput } from "@/lib/types";
 import { Icon } from "./icon";
@@ -36,6 +43,12 @@ export function SettingsForm({ initial }: { initial: AgentSettings }) {
     videosPerDay: initial.videosPerDay,
     preferredTimes: initial.preferredTimes,
     timezone: initial.timezone,
+    targetDurationSec: initial.targetDurationSec,
+    imageCount: initial.imageCount,
+    platforms: initial.platforms,
+    dryRun: initial.dryRun,
+    characterName: initial.characterName,
+    characterColor: initial.characterColor,
   });
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
@@ -49,6 +62,17 @@ export function SettingsForm({ initial }: { initial: AgentSettings }) {
     value: AgentSettingsInput[K],
   ) {
     setForm((previous) => ({ ...previous, [key]: value }));
+  }
+
+  function togglePlatform(platform: Platform) {
+    if (platform === "youtube") return;
+    setForm((previous) => {
+      const active = previous.platforms.includes(platform);
+      const next = active
+        ? previous.platforms.filter((item) => item !== platform)
+        : [...previous.platforms, platform];
+      return { ...previous, platforms: next };
+    });
   }
 
   function changeLanguage(value: string) {
@@ -207,9 +231,63 @@ export function SettingsForm({ initial }: { initial: AgentSettings }) {
             </div>
           </div>
 
+          <div className="grid gap-5 md:grid-cols-2">
+            <div>
+              <label htmlFor="settings-duration" className="label">
+                Durée exacte de la vidéo (secondes)
+              </label>
+              <input
+                id="settings-duration"
+                type="number"
+                className="input tabular-nums"
+                min={MIN_VIDEO_DURATION}
+                max={MAX_VIDEO_DURATION}
+                step={1}
+                required
+                list="settings-duration-options"
+                value={form.targetDurationSec}
+                onChange={(event) =>
+                  update("targetDurationSec", Math.round(Number(event.target.value) || 0))
+                }
+              />
+              <datalist id="settings-duration-options">
+                {VIDEO_DURATIONS.map((duration) => (
+                  <option key={duration.value} value={duration.value}>
+                    {duration.label}
+                  </option>
+                ))}
+              </datalist>
+              <p className="hint mt-1.5">
+                Entre {MIN_VIDEO_DURATION} et {MAX_VIDEO_DURATION} s (15, 30, 60, 90, 180 ou 300 s proposées).
+                Le script, la voix et le montage sont calés sur cette durée.
+              </p>
+            </div>
+
+            <div>
+              <label htmlFor="settings-image-count" className="label">
+                Nombre d&apos;images (posts &amp; carrousel)
+              </label>
+              <select
+                id="settings-image-count"
+                className="select"
+                value={form.imageCount}
+                onChange={(event) => update("imageCount", Number(event.target.value))}
+              >
+                {IMAGE_POST_COUNTS.map((count) => (
+                  <option key={count} value={count}>
+                    {count} image{count > 1 ? "s" : ""}
+                  </option>
+                ))}
+              </select>
+              <p className="hint mt-1.5">
+                Chaque génération produit aussi une publication image de ce nombre d&apos;images.
+              </p>
+            </div>
+          </div>
+
           <div>
             <label htmlFor="settings-voice" className="label">
-              Voix off (edge-tts, repli gTTS)
+              Voix off (edge-tts expressive, repli gTTS)
             </label>
             <select
               id="settings-voice"
@@ -227,6 +305,44 @@ export function SettingsForm({ initial }: { initial: AgentSettings }) {
               La voix off est générée gratuitement dans GitHub Actions, sans clé supplémentaire.
             </p>
           </div>
+
+          <div className="grid gap-5 md:grid-cols-2">
+            <div>
+              <label htmlFor="settings-character-name" className="label">
+                Nom du personnage récurrent
+              </label>
+              <input
+                id="settings-character-name"
+                type="text"
+                className="input"
+                maxLength={40}
+                required
+                value={form.characterName}
+                onChange={(event) => update("characterName", event.target.value)}
+                placeholder="Nova"
+              />
+              <p className="hint mt-1.5">Sa fiche fixe est ajoutée à chaque image IA pour rester cohérent.</p>
+            </div>
+
+            <div>
+              <label htmlFor="settings-character-color" className="label">
+                Couleur du personnage
+              </label>
+              <select
+                id="settings-character-color"
+                className="select"
+                value={form.characterColor}
+                onChange={(event) => update("characterColor", event.target.value)}
+              >
+                {CHARACTER_COLORS.map((color) => (
+                  <option key={color} value={color}>
+                    {color}
+                  </option>
+                ))}
+              </select>
+              <p className="hint mt-1.5">Couleur dominante (yeux, capuche, lumière) du personnage.</p>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -236,7 +352,7 @@ export function SettingsForm({ initial }: { initial: AgentSettings }) {
             <Icon name="calendar" size={18} />
           </span>
           <div>
-            <h2 className="text-base font-semibold text-ink">Rythme et planification</h2>
+            <h2 className="text-base font-semibold text-ink">Rythme, planification et diffusion</h2>
             <p className="mt-1 text-sm leading-relaxed text-muted">
               Le planificateur externe appelle <code className="font-mono text-xs">/api/cron</code> toutes
               les 15 minutes et lance les créneaux arrivés à échéance.
@@ -310,6 +426,57 @@ export function SettingsForm({ initial }: { initial: AgentSettings }) {
             n&apos;est jamais dupliqué.
           </p>
         </div>
+
+        <div className="mt-5">
+          <p className="label">Plateformes cibles</p>
+          <div className="grid gap-3 md:grid-cols-3">
+            {PLATFORMS.map((platform) => {
+              const locked = platform.value === "youtube";
+              const checked = locked || form.platforms.includes(platform.value);
+              return (
+                <label
+                  key={platform.value}
+                  className={`mode-option ${locked ? "cursor-default opacity-90" : "cursor-pointer"}`}
+                >
+                  <input
+                    type="checkbox"
+                    className="accent-current"
+                    checked={checked}
+                    disabled={locked}
+                    onChange={() => togglePlatform(platform.value)}
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold text-ink">
+                      {platform.label}
+                      {locked ? " (obligatoire)" : ""}
+                    </span>
+                    <span className="mt-1 block text-xs leading-relaxed text-muted">{platform.hint}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <p className="hint mt-2">
+            TikTok et Facebook sont diffusés en cross-post si leurs jetons sont présents dans GitHub Actions ;
+            sinon ils sont ignorés sans faire échouer la publication YouTube.
+          </p>
+        </div>
+
+        <label className="mt-5 flex items-start gap-3 rounded-2xl border border-line bg-panel-2 p-4">
+          <input
+            type="checkbox"
+            className="mt-1 accent-current"
+            checked={form.dryRun}
+            onChange={(event) => update("dryRun", event.target.checked)}
+          />
+          <span>
+            <span className="block text-sm font-semibold text-ink">Mode simulation (dry-run)</span>
+            <span className="mt-1 block text-xs leading-relaxed text-muted">
+              Tout est généré, contrôlé et archivé (vidéo, miniature, images, paquet de distribution),
+              mais rien n&apos;est publié sur les réseaux.
+            </span>
+          </span>
+        </label>
       </section>
 
       <section className="card p-5 sm:p-7">
@@ -320,7 +487,8 @@ export function SettingsForm({ initial }: { initial: AgentSettings }) {
           <div>
             <h2 className="text-base font-semibold text-ink">Mode de publication</h2>
             <p className="mt-1 text-sm leading-relaxed text-muted">
-              Choisissez si les vidéos partent directement sur YouTube ou passent par votre validation.
+              Choisissez si les vidéos partent directement ou passent par votre validation.
+              Le contrôle qualité bloque toujours les contenus à risque.
             </p>
           </div>
         </div>

@@ -21,6 +21,12 @@ export const SCHEMA_STATEMENTS: string[] = [
     videos_per_day INTEGER NOT NULL DEFAULT 1,
     preferred_times TEXT NOT NULL DEFAULT '["18:00"]',
     timezone TEXT NOT NULL DEFAULT 'Africa/Porto-Novo',
+    target_duration_sec INTEGER NOT NULL DEFAULT 60,
+    image_count INTEGER NOT NULL DEFAULT 1,
+    platforms TEXT NOT NULL DEFAULT '["youtube"]',
+    dry_run INTEGER NOT NULL DEFAULT 0,
+    character_name TEXT NOT NULL DEFAULT 'Nova',
+    character_color TEXT NOT NULL DEFAULT 'bleu',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
@@ -67,6 +73,14 @@ export const SCHEMA_STATEMENTS: string[] = [
     scheduled_for TEXT,
     approved_at TEXT,
     published_at TEXT,
+    target_duration_sec INTEGER NOT NULL DEFAULT 60,
+    image_count INTEGER NOT NULL DEFAULT 1,
+    platforms TEXT NOT NULL DEFAULT '["youtube"]',
+    dry_run INTEGER NOT NULL DEFAULT 0,
+    character_name TEXT NOT NULL DEFAULT 'Nova',
+    character_color TEXT NOT NULL DEFAULT 'bleu',
+    content_json TEXT,
+    qa_json TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
@@ -89,6 +103,27 @@ export const SCHEMA_STATEMENTS: string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_activities_user_created
     ON activities(user_id, created_at DESC)`,
+];
+
+/**
+ * Migrations idempotentes pour les bases existantes. Chaque instruction est
+ * exécutée dans un try/catch : l'erreur « duplicate column name » est ignorée.
+ */
+export const SCHEMA_MIGRATIONS: string[] = [
+  "ALTER TABLE agent_settings ADD COLUMN target_duration_sec INTEGER NOT NULL DEFAULT 60",
+  "ALTER TABLE agent_settings ADD COLUMN image_count INTEGER NOT NULL DEFAULT 1",
+  `ALTER TABLE agent_settings ADD COLUMN platforms TEXT NOT NULL DEFAULT '["youtube"]'`,
+  "ALTER TABLE agent_settings ADD COLUMN dry_run INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE agent_settings ADD COLUMN character_name TEXT NOT NULL DEFAULT 'Nova'",
+  "ALTER TABLE agent_settings ADD COLUMN character_color TEXT NOT NULL DEFAULT 'bleu'",
+  "ALTER TABLE jobs ADD COLUMN target_duration_sec INTEGER NOT NULL DEFAULT 60",
+  "ALTER TABLE jobs ADD COLUMN image_count INTEGER NOT NULL DEFAULT 1",
+  `ALTER TABLE jobs ADD COLUMN platforms TEXT NOT NULL DEFAULT '["youtube"]'`,
+  "ALTER TABLE jobs ADD COLUMN dry_run INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE jobs ADD COLUMN character_name TEXT NOT NULL DEFAULT 'Nova'",
+  "ALTER TABLE jobs ADD COLUMN character_color TEXT NOT NULL DEFAULT 'bleu'",
+  "ALTER TABLE jobs ADD COLUMN content_json TEXT",
+  "ALTER TABLE jobs ADD COLUMN qa_json TEXT",
 ];
 
 /** Nombre de jours de conservation de l'artefact vidéo en attente de validation. */

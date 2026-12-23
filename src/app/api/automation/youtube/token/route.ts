@@ -6,6 +6,10 @@ import { getValidAccessToken, YouTubeError } from "@/lib/youtube";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/**
+ * Appelé par GitHub Actions : POST /api/automation/youtube/token { jobId }.
+ * Retourne un access_token YouTube valide, rafraîchi si nécessaire.
+ */
 export async function POST(request: Request) {
   const denied = requireAutomationAuth(request);
   if (denied) return denied;

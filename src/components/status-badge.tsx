@@ -9,6 +9,7 @@ const TONES: Record<JobStatus, string> = {
   published: "badge-ok",
   failed: "badge-danger",
   rejected: "badge-neutral",
+  blocked: "badge-danger",
 };
 
 export function StatusBadge({ status }: { status: JobStatus }) {
